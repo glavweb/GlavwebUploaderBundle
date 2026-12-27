@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /*
  * This file is part of the Glavweb UploaderBundle package.
  *
@@ -11,6 +13,8 @@
 
 namespace Glavweb\UploaderBundle\Model;
 
+use Symfony\Component\Uid\Uuid;
+
 /**
  * Interface MediaInterface.
  *
@@ -21,7 +25,7 @@ interface MediaInterface
     /**
      * Get id.
      */
-    public function getId(): ?\Symfony\Component\Uid\Uuid;
+    public function getId(): ?Uuid;
 
     /**
      * Set context.
@@ -75,7 +79,7 @@ interface MediaInterface
     /**
      * Get contentPath.
      *
-     * @return string
+     * @return string|null
      */
     public function getContentPath();
 
@@ -89,7 +93,7 @@ interface MediaInterface
     /**
      * Get thumbnailPath.
      *
-     * @return string
+     * @return string|null
      */
     public function getThumbnailPath();
 
@@ -201,7 +205,7 @@ interface MediaInterface
     /**
      * Get requestId.
      *
-     * @return string
+     * @return string|null
      */
     public function getRequestId();
 
@@ -215,7 +219,7 @@ interface MediaInterface
     /**
      * Get token.
      *
-     * @return string
+     * @return string|null
      */
     public function getToken();
 

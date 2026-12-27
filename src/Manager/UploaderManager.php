@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /*
  * This file is part of the Glavweb UploaderBundle package.
  *
@@ -29,6 +31,7 @@ use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\ContainerInterface;
 use Psr\Container\NotFoundExceptionInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\HttpFoundation\Exception\BadRequestException;
 use Symfony\Component\HttpFoundation\File\File;
 use Symfony\Component\HttpFoundation\File\UploadedFile;
 use Symfony\Component\HttpFoundation\Request;
@@ -144,6 +147,7 @@ class UploaderManager
             $uploadedFile = $this->uploadFile($provider->getFile(), $context);
 
             $contentPath = FileUtils::basename($uploadedFile->getPathname());
+
             if ($provider instanceof ImageProvider) {
                 $thumbnailPath = $contentPath;
             }
@@ -155,6 +159,7 @@ class UploaderManager
 
         if (!$thumbnailPath) {
             $thumbnailUrl = $provider->getThumbnailUrl();
+
             if ($thumbnailUrl) {
                 $tmpFile = $this->getStorage()->uploadTmpFileByLink($thumbnailUrl);
                 $uploadedFile = $this->uploadFile($tmpFile, $context);
@@ -214,6 +219,7 @@ class UploaderManager
     {
         if (\is_string($link)) {
             $providers = $this->getProviders($context, ProviderTypes::LINK);
+
             foreach ($providers as $provider) {
                 if ($provider->checkLink($link)) {
                     $provider->parse($link);
@@ -226,6 +232,7 @@ class UploaderManager
         }
 
         $providers = $this->getProviders($context, ProviderTypes::FILE);
+
         foreach ($providers as $provider) {
             if ($provider->checkLink($link)) {
                 $provider->parse($link);
@@ -241,12 +248,14 @@ class UploaderManager
      * @throws ContainerExceptionInterface
      * @throws NotFoundExceptionInterface
      */
-    protected function getProviders(string $context, ?string $type = null): array
+    protected function getProviders(string $context, ?int $providerType = null): array
     {
         if (null === $this->providers) {
             $providers = [];
+
             foreach ($this->getContextConfig($context, 'providers') as $providerName) {
                 $provider = $this->container->get($providerName);
+
                 if (!$provider instanceof ProviderInterface) {
                     throw new \RuntimeException('Class "'.$provider::class.'" is not provider.');
                 }
@@ -257,8 +266,8 @@ class UploaderManager
             $this->providers = $providers;
         }
 
-        if ($type) {
-            return $this->providers[$type] ?? [];
+        if (null !== $providerType) {
+            return $this->providers[$providerType] ?? [];
         }
 
         return $this->providers;
@@ -272,6 +281,7 @@ class UploaderManager
     public function getProviderByName(string $name): ProviderInterface
     {
         $provider = null;
+
         if ($this->container->has($name)) {
             $provider = $this->container->get($name);
         }
@@ -304,18 +314,18 @@ class UploaderManager
     public function copyMedia(MediaInterface $media): MediaInterface
     {
         $directory = $this->getContextConfig($media->getContext(), 'upload_directory');
-        $name = $media->getContentPath();
+        $contentPath = $media->getContentPath();
         $thumbnailPath = $media->getThumbnailPath();
 
-        $file = $this->getStorage()->getFile($directory, $name);
-        $fileCopy = $file->copy();
-        $copyName = $fileCopy->getBasename();
-
-        $thumbnailPath = $thumbnailPath === $name ? $copyName : $thumbnailPath;
+        // Для изображения миниатюра и оригинал могут указывать на один и тот же файл.
+        $copiedContentPath = $this->copyMediaFile($directory, $contentPath);
+        $copiedThumbnailPath = $thumbnailPath === $contentPath
+            ? $copiedContentPath
+            : $this->copyMediaFile($directory, $thumbnailPath);
 
         $mediaCopy = (clone $media)
-            ->setContentPath($copyName)
-            ->setThumbnailPath($thumbnailPath)
+            ->setContentPath($copiedContentPath)
+            ->setThumbnailPath($copiedThumbnailPath)
             ->setToken(null)
             ->setRequestId(null)
             ->setIsOrphan(false);
@@ -323,6 +333,15 @@ class UploaderManager
         $this->getModelManager()->updateMedia($mediaCopy);
 
         return $mediaCopy;
+    }
+
+    private function copyMediaFile(string $directory, ?string $fileName): ?string
+    {
+        if (null === $fileName || '' === $fileName) {
+            return $fileName;
+        }
+
+        return $this->getStorage()->getFile($directory, $fileName)->copy()->getBasename();
     }
 
     /**
@@ -338,23 +357,44 @@ class UploaderManager
     }
 
     /**
-     * @throws ContainerExceptionInterface
-     * @throws NotFoundExceptionInterface
+     * Видеополя CompositeObject запрашивают только временные файлы текущей формы.
+     *
+     * @return list<MediaInterface>
+     */
+    public function uploadOrphans(string $requestId): array
+    {
+        return $this->claimMediasByRequestId($requestId, onlyOrphans: true);
+    }
+
+    /**
+     * Учитывает и загрузки из контекстов с отключённым use_orphanage.
+     *
+     * @return list<MediaInterface>
      */
     public function claimMedias(string $requestId): array
     {
-        $medias = $this->getModelManager()->findMediasByRequestId($requestId);
+        return $this->claimMediasByRequestId($requestId, onlyOrphans: false);
+    }
 
-        // update file models
-        $uploadMedias = [];
-        foreach ($medias as $media) {
+    /**
+     * @return list<MediaInterface>
+     */
+    private function claimMediasByRequestId(string $requestId, bool $onlyOrphans): array
+    {
+        $requestMedias = $this->getModelManager()->findMediasByRequestId($requestId);
+        $claimedMedias = [];
+
+        foreach ($requestMedias as $media) {
+            if ($onlyOrphans && !$media->getIsOrphan()) {
+                continue;
+            }
+
             $media->setIsOrphan(false);
             $media->setRequestId(null);
-
-            $uploadMedias[] = $media;
+            $claimedMedias[] = $media;
         }
 
-        return $uploadMedias;
+        return $claimedMedias;
     }
 
     /**
@@ -404,21 +444,15 @@ class UploaderManager
     public function removeMediaFromStorage(MediaInterface $media): void
     {
         $storage = $this->getStorage();
-        $context = $media->getContext();
+        $directory = $this->getContextConfig($media->getContext(), 'upload_directory');
+        $fileNames = array_unique([$media->getContentPath(), $media->getThumbnailPath()]);
 
-        $directory = $this->getContextConfig($context, 'upload_directory');
+        foreach ($fileNames as $fileName) {
+            if (null === $fileName || '' === $fileName || !$storage->isFile($directory, $fileName)) {
+                continue;
+            }
 
-        $files = [];
-        if (($contentPath = $media->getContentPath()) && $storage->isFile($directory, $contentPath)) {
-            $files[] = $storage->getFile($directory, $contentPath);
-        }
-
-        if (($thumbnailPath = $media->getThumbnailPath()) && $thumbnailPath != $contentPath && $storage->isFile($directory, $contentPath)) {
-            $files[] = $storage->getFile($directory, $thumbnailPath);
-        }
-
-        foreach ($files as $file) {
-            $storage->removeFile($file);
+            $storage->removeFile($storage->getFile($directory, $fileName));
         }
     }
 
@@ -507,8 +541,12 @@ class UploaderManager
         $config = $this->config['chunk_upload'];
         $payload = $request->getPayload();
         $fileId = $payload->get($config['file_id_request_parameter']);
-        $chunkIndex = $payload->get($config['current_index_request_parameter']);
-        $chunkTotal = $payload->get($config['total_count_request_parameter']);
+        $chunkIndex = $payload->getInt($config['current_index_request_parameter'], -1);
+        $chunkTotal = $payload->getInt($config['total_count_request_parameter']);
+
+        if ($chunkIndex < 0 || $chunkIndex >= $chunkTotal) {
+            throw new BadRequestException('Invalid upload chunk index or count.');
+        }
 
         $this->getStorage()->addFileChunk($file, $fileId, $chunkIndex);
 

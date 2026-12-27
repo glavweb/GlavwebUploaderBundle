@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 /*
  * This file is part of the Glavweb UploaderBundle package.
  *
@@ -87,16 +89,31 @@ class Media implements MediaInterface, \Stringable
     #[ORM\Column(name: 'created_at', type: 'datetime')]
     private ?\DateTime $createdAt = null;
 
+    /** @var Collection<int, MediaMarkRemove> */
     #[ORM\OneToMany(targetEntity: MediaMarkRemove::class, mappedBy: 'media')]
     private Collection $mediaMarkRemoves;
 
+    /** @var Collection<int, MediaMarkEdit> */
     #[ORM\OneToMany(targetEntity: MediaMarkEdit::class, mappedBy: 'media')]
     private Collection $mediaMarkEdits;
 
-    /**
-     * Media constructor.
-     */
     public function __construct()
+    {
+        $this->initializeNewMedia();
+    }
+
+    /**
+     * Копия сохраняется отдельно. Метки редактирования и удаления относятся только к оригиналу.
+     */
+    public function __clone(): void
+    {
+        $this->initializeNewMedia();
+        $this->token = null;
+        $this->createdAt = null;
+        $this->updatedAt = null;
+    }
+
+    private function initializeNewMedia(): void
     {
         $this->id = Uuid::v7();
         $this->mediaMarkRemoves = new ArrayCollection();
@@ -205,9 +222,9 @@ class Media implements MediaInterface, \Stringable
     }
 
     /**
-     * Get contentPath.
+     * У внешнего видео локально может храниться только миниатюра.
      */
-    public function getContentPath(): string
+    public function getContentPath(): ?string
     {
         return $this->contentPath;
     }
