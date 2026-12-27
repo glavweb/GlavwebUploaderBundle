@@ -1,4 +1,9 @@
-/.idea
+###> JetBrains ###
+.idea/
+*.iml
+*.ipr
+*.iws
+###< JetBrains ###
 build/
 /vendor
 /composer.lock
