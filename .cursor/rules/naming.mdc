@@ -1,0 +1,24 @@
+---
+description: Имена методов, аргументов и переменных называют сущность
+globs: src/**/*.php
+alwaysApply: false
+---
+
+# Имена
+
+Имя называет сущность и роль. Из имени без чтения тела видно, что это за значение и что метод с ним делает.
+
+- Метод: глагол, сущность и уточнение. `findUserById`, `listUsers`, `issueUserKey`. Не `find`, `list`, `handle`, `process`.
+- Имя метода — глагол, не существительное. Не `org()`, `user()`, `reader()`. Так: `getOrg()`, `getUser()`, `getReaderUser()`.
+- Метод `CommandHandler` и `QueryHandler` совпадает с именем класса команды или запроса без суффикса `Command` / `Query`, первая буква строчная. `CreatePostCommand` → `createPost()`, `GetKnowledgeTreeQuery` → `getKnowledgeTree()`, `GetKnowledgeMaterialQuery` → `getKnowledgeMaterial()`. Не `tree()`, `material()`.
+- Аргумент и переменная называются как сущность: `$userId`, `$telegramId`, `$username`. Не `$id`, `$data`, `$row`, `$item`, `$result`, `$client`, если по имени не ясно, какой это объект.
+- Несколько значений одного типа различаются ролью: `$existingUser`, `$createdUser`.
+- Булево: `is` или `has` и факт. `$userExists`, `isSlotFree`.
+- Свойство сервиса — короткое имя класса в camelCase, без суффикса `Interface` и без множественного числа: `UserManagerInterface $userManager`. Общепринятое сокращение оставляют: `$em` для `EntityManagerInterface`.
+- Скаляр, строка конфигурации и сущность в аргументе метода не сервис: `$baseUrl`, `$tokenTtl`, `$user`.
+
+Имена, которые задаёт контракт, не подменяют:
+
+- Методы интерфейсов Symfony, Doctrine и PHPUnit: `find`, `execute`, `configure`, `loadUserByIdentifier`.
+- Геттеры и сеттеры сущности, совпадающие с полем и колонкой.
+- Ключи JSON, поля форм и куски URL, которые читает другой проект. Аргумент PHP при этом может называться `$userId`, а ключ тела оставаться `id`.
